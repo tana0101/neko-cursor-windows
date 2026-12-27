@@ -1,0 +1,65 @@
+{
+  "name": "neko-cursor-windows",
+  "version": "1.0.0",
+  "description": "Cute cat Windows cursor switcher & desktop cursor-chasing cat companion (10 custom cats x Pixel & Anime modes + 5 cursor toys)",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "preview": "node src/preview/server.js",
+    "generate-cursors": "node scripts/generate-cursors.js",
+    "generate-icon": "node scripts/generate-app-icon.js",
+    "test": "node test/verify.test.js",
+    "dist:win": "electron-builder --win",
+    "dist:portable": "electron-builder --win portable"
+  },
+  "keywords": [
+    "windows",
+    "cursor",
+    "cat",
+    "desktop-pet",
+    "oneko",
+    "pixel-art",
+    "anime",
+    "electron"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nekocursor.desktop",
+    "productName": "NekoCursor",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "NekoCursor-Windows-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "NekoCursor-Windows-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

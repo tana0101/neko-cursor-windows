@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NekoCursor — 可愛貓咪 Windows 游標夥伴</title>
+  <link rel="stylesheet" href="./settings.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero">
+      <div class="hero-left">
+        <canvas id="heroLogo" width="76" height="76" class="hero-cat"></canvas>
+        <div>
+          <h1>NekoCursor 貓咪游標夥伴</h1>
+          <p class="subtitle">10 隻專屬貓咪 × 像素版 / 動畫版雙風格切換 ＋ Windows 游標與桌面跟隨</p>
+        </div>
+      </div>
+      <div class="hero-right">
+        <div class="style-segmented" role="group" aria-label="視覺風格切換">
+          <button type="button" class="seg-btn active" data-render-style="anime">✨ 動畫版</button>
+          <button type="button" class="seg-btn" data-render-style="pixel">👾 像素版</button>
+        </div>
+        <div class="hero-badges">
+          <span id="envBadge" class="badge">互動預覽模式</span>
+          <span id="stateBadge" class="badge badge-accent">白橘貓・乖乖坐著看你</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- Interactive Playground -->
+      <section class="card playground-card">
+        <div class="section-head">
+          <div>
+            <h2>即時互動逗貓區</h2>
+            <p class="hint">移動滑鼠逗貓、左鍵拍拍冒愛心、右鍵讓牠歪頭好奇、滑鼠停住就會舔毛打哈欠睡覺！</p>
+          </div>
+          <div class="quick-actions">
+            <button class="btn-chip" data-action="pet">💕 摸摸頭</button>
+            <button class="btn-chip" data-action="pounce">⚡ 飛撲</button>
+            <button class="btn-chip" data-action="groom">🧼 洗臉</button>
+            <button class="btn-chip" data-action="sleep">💤 睡覺</button>
+          </div>
+        </div>
+        <div id="playgroundWrap" class="playground-wrap">
+          <canvas id="playgroundCanvas"></canvas>
+          <div class="taskbar-sim">
+            <span>🪟 Windows 工作列模擬（把游標移到底部，小貓會趴在上面偷看！）</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10 Cat Breeds -->
+      <section class="card">
+        <div class="section-head">
+          <h2>選擇你的貓咪（10 隻專屬花色）</h2>
+          <label class="toggle-inline">
+            <input type="checkbox" id="collarToggle" checked />
+            <span>戴上紅項圈與金鈴鐺</span>
+          </label>
+        </div>
+        <div id="breedGrid" class="breed-grid"></div>
+      </section>
+
+      <!-- 5 Cursor Toys & Windows Controls -->
+      <div class="two-col">
+        <section class="card">
+          <div class="section-head">
+            <h2>選擇游標玩具（.cur / .ani）</h2>
+          </div>
+          <div id="cursorGrid" class="cursor-grid"></div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>Windows 系統游標與行為設定</h2>
+          </div>
+
+          <div class="controls-list">
+            <div class="control-row">
+              <label for="scaleRange">貓咪大小：<strong id="scaleLabel">3x (72px)</strong></label>
+              <input id="scaleRange" type="range" min="2" max="4" step="1" value="3" />
+            </div>
+
+            <div class="control-row">
+              <label for="speedRange">奔跑活力：<strong id="speedLabel">1.0x</strong></label>
+              <input id="speedRange" type="range" min="0.6" max="1.6" step="0.1" value="1.0" />
+            </div>
+
+            <label class="switch-row">
+              <span>顯示桌面透明跟隨小貓</span>
+              <input type="checkbox" id="petEnabledToggle" checked />
+            </label>
+
+            <label class="switch-row">
+              <span>靠近底部自動趴在工作列偷看</span>
+              <input type="checkbox" id="edgeSitToggle" checked />
+            </label>
+
+            <label class="switch-row">
+              <span>結束程式時自動還原 Windows 預設游標</span>
+              <input type="checkbox" id="restoreOnQuitToggle" checked />
+            </label>
+          </div>
+
+          <div class="win-actions">
+            <button id="applyWinCursorBtn" class="btn-primary">✨ 套用到 Windows 系統游標</button>
+            <button id="restoreWinCursorBtn" class="btn-secondary">↩️ 還原預設游標</button>
+            <button id="exportPackBtn" class="btn-outline">📦 匯出獨立 .cur/.ani 安裝包</button>
+          </div>
+          <p id="statusToast" class="status-toast" aria-live="polite"></p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="../shared/breeds.js"></script>
+  <script src="../shared/pixel-sprites.js"></script>
+  <script src="../shared/anime-renderer.js"></script>
+  <script src="../shared/cursor-sprites.js"></script>
+  <script src="../shared/particle-renderer.js"></script>
+  <script src="../shared/cat-engine.js"></script>
+  <script src="./settings.js"></script>
+</body>
+</html>

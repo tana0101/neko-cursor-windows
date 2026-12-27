@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>NekoCursor Overlay</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      pointer-events: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    canvas.pixel-mode {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="petCanvas"></canvas>
+
+  <script src="../shared/breeds.js"></script>
+  <script src="../shared/pixel-sprites.js"></script>
+  <script src="../shared/anime-renderer.js"></script>
+  <script src="../shared/cursor-sprites.js"></script>
+  <script src="../shared/particle-renderer.js"></script>
+  <script src="../shared/cat-engine.js"></script>
+  <script src="./overlay.js"></script>
+</body>
+</html>
