@@ -17,6 +17,9 @@
     constructor(options) {
       const opts = options || {};
       this.bounds = opts.bounds || { x: 0, y: 0, width: 1280, height: 720 };
+      this.displays = Array.isArray(opts.displays) && opts.displays.length
+        ? opts.displays.slice()
+        : [this.bounds];
       this.breedId = opts.breedId || 'white_orange';
       this.cursorStyleId = opts.cursorStyleId || 'teaser';
       this.scale = opts.scale || 3; // 24 * 3 = 72px default
@@ -57,9 +60,67 @@
 
     setBounds(bounds) {
       this.bounds = bounds;
-      const margin = this.getSpritePixelSize() * 0.5;
-      this.x = Math.max(bounds.x + margin, Math.min(bounds.x + bounds.width - margin, this.x));
-      this.y = Math.max(bounds.y + margin, Math.min(bounds.y + bounds.height - margin, this.y));
+      this.displays = [bounds];
+      this.clampPosition();
+    }
+
+    setDisplays(displays) {
+      if (!Array.isArray(displays) || !displays.length) return;
+      this.displays = displays.map((d) => ({ x: d.x, y: d.y, width: d.width, height: d.height }));
+      this.bounds = this.displays[0];
+      this.clampPosition();
+    }
+
+    isPointInAnyDisplay(px, py) {
+      for (const d of this.displays) {
+        if (px >= d.x && px <= d.x + d.width && py >= d.y && py <= d.y + d.height) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    getCurrentDisplay(px, py) {
+      const x = px !== undefined ? px : this.x;
+      const y = py !== undefined ? py : this.y;
+      for (const d of this.displays) {
+        if (x >= d.x && x <= d.x + d.width && y >= d.y && y <= d.y + d.height) {
+          return d;
+        }
+      }
+      // Return nearest display rect
+      let best = this.displays[0];
+      let bestDist = Infinity;
+      for (const d of this.displays) {
+        const cx = Math.max(d.x, Math.min(d.x + d.width, x));
+        const cy = Math.max(d.y, Math.min(d.y + d.height, y));
+        const dist = Math.hypot(x - cx, y - cy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      }
+      return best;
+    }
+
+    clampPosition() {
+      const half = this.getSpritePixelSize() * 0.45;
+      const d = this.getCurrentDisplay(this.x, this.y);
+      const probe = half + 6;
+
+      // Only clamp against outer edges — allow seamless crossing over seams shared with another monitor!
+      if (!this.isPointInAnyDisplay(d.x - probe, this.y)) {
+        this.x = Math.max(d.x + half, this.x);
+      }
+      if (!this.isPointInAnyDisplay(d.x + d.width + probe, this.y)) {
+        this.x = Math.min(d.x + d.width - half, this.x);
+      }
+      if (!this.isPointInAnyDisplay(this.x, d.y - probe)) {
+        this.y = Math.max(d.y + half, this.y);
+      }
+      if (!this.isPointInAnyDisplay(this.x, d.y + d.height + probe)) {
+        this.y = Math.min(d.y + d.height - half, this.y);
+      }
     }
 
     setConfig(cfg) {
@@ -353,9 +414,11 @@
             break;
           }
 
-          // Check bottom-edge taskbar sitting!
+          // Check bottom-edge taskbar sitting on whichever monitor the cat is currently on!
+          const curDisp = this.getCurrentDisplay(this.x, this.y);
           const nearBottom = this.edgeSitEnabled &&
-            (this.bounds.y + this.bounds.height - this.y) <= spriteSize * 0.72;
+            !this.isPointInAnyDisplay(this.x, curDisp.y + curDisp.height + spriteSize * 0.5) &&
+            (curDisp.y + curDisp.height - this.y) <= spriteSize * 0.72;
           if (nearBottom && this.state === 'sit' && this.cursorIdleSeconds > 2.0 && this.cursorIdleSeconds < 14) {
             this.enterState('peek');
             break;
@@ -389,10 +452,8 @@
         }
       }
 
-      // Clamp inside bounds
-      const half = spriteSize * 0.45;
-      this.x = Math.max(this.bounds.x + half, Math.min(this.bounds.x + this.bounds.width - half, this.x));
-      this.y = Math.max(this.bounds.y + half, Math.min(this.bounds.y + this.bounds.height - half, this.y));
+      // Clamp cleanly inside outer monitor edges while allowing smooth cross-monitor movement
+      this.clampPosition();
 
       // Advance sprite frame index based on state cadence
       const frameDurations = {

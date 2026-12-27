@@ -1,5 +1,7 @@
 /**
- * Electron Main Process for NekoCursor (Windows Cat Cursor + Desktop Pet Companion).
+ * Electron Main Process for NekoCursor (Windows Cat Cursor + Multi-Monitor Desktop Pet Companion).
+ * Runs one authoritative CatCompanionEngine in main and synchronizes per-display transparent
+ * click-through overlays so the cat roams seamlessly across all connected monitors with native DPI!
  */
 'use strict';
 
@@ -19,6 +21,7 @@ const {
 const NekoBreeds = require('../shared/breeds');
 const NekoSprites = require('../shared/pixel-sprites');
 const NekoCursors = require('../shared/cursor-sprites');
+const { CatCompanionEngine } = require('../shared/cat-engine');
 const { encodePNG } = require('./cursor-binary');
 const { WindowsCursorManager } = require('./windows-cursor');
 const { WindowsMouseHook } = require('./win-mouse-hook');
@@ -37,10 +40,13 @@ const DEFAULT_CONFIG = {
 };
 
 let config = { ...DEFAULT_CONFIG };
-let overlayWin = null;
+// Map<displayId, { win: BrowserWindow, area: Rectangle, hadContent: boolean }>
+const overlays = new Map();
+let catEngine = null;
 let settingsWin = null;
 let tray = null;
-let cursorPollTimer = null;
+let animTimer = null;
+let lastTickMs = Date.now();
 let cursorManager = null;
 let mouseHook = null;
 let isQuitting = false;
@@ -54,7 +60,6 @@ function loadConfig() {
     const raw = fs.readFileSync(getConfigPath(), 'utf8');
     const parsed = JSON.parse(raw);
     config = { ...DEFAULT_CONFIG, ...parsed };
-    // Ensure saved breedId exists in current 7 breeds
     config.breedId = NekoBreeds.getBreed(config.breedId).id;
   } catch (_) {
     config = { ...DEFAULT_CONFIG };
@@ -77,8 +82,11 @@ function buildBreedTrayIcon(breedId) {
 }
 
 function broadcastConfig() {
-  if (overlayWin && !overlayWin.isDestroyed()) {
-    overlayWin.webContents.send('neko:config', config);
+  if (catEngine) catEngine.setConfig(config);
+  for (const entry of overlays.values()) {
+    if (entry.win && !entry.win.isDestroyed()) {
+      entry.win.webContents.send('neko:config', config);
+    }
   }
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.webContents.send('neko:config', config);
@@ -86,11 +94,13 @@ function broadcastConfig() {
 }
 
 function syncOverlayVisibility() {
-  if (!overlayWin || overlayWin.isDestroyed()) return;
-  if (config.petEnabled) {
-    overlayWin.showInactive();
-  } else {
-    overlayWin.hide();
+  for (const entry of overlays.values()) {
+    if (!entry.win || entry.win.isDestroyed()) continue;
+    if (config.petEnabled) {
+      entry.win.showInactive();
+    } else {
+      entry.win.hide();
+    }
   }
 }
 
@@ -193,8 +203,8 @@ function updateTrayMenu() {
 }
 
 function sendAction(action) {
-  if (overlayWin && !overlayWin.isDestroyed()) {
-    overlayWin.webContents.send('neko:action', action);
+  if (catEngine) {
+    catEngine.triggerPlayfulAction(action);
   }
 }
 
@@ -243,11 +253,9 @@ async function restoreSystemCursor() {
   return res;
 }
 
-function createOverlayWindow() {
-  const display = screen.getPrimaryDisplay();
+function createSingleDisplayOverlay(display) {
   const area = display.workArea;
-
-  overlayWin = new BrowserWindow({
+  const win = new BrowserWindow({
     x: area.x,
     y: area.y,
     width: area.width,
@@ -260,6 +268,7 @@ function createOverlayWindow() {
     movable: false,
     focusable: false,
     hasShadow: false,
+    show: false,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -269,32 +278,110 @@ function createOverlayWindow() {
   });
 
   // Ensure click-through across the whole transparent overlay!
-  overlayWin.setIgnoreMouseEvents(true, { forward: true });
-  overlayWin.setAlwaysOnTop(true, 'screen-saver');
-  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
-  overlayWin.loadFile(path.join(__dirname, '../renderer/overlay.html'));
-  overlayWin.webContents.once('did-finish-load', () => {
-    overlayWin.webContents.send('neko:config', config);
-    syncOverlayVisibility();
+  win.loadFile(path.join(__dirname, '../renderer/overlay.html'));
+  win.webContents.once('did-finish-load', () => {
+    if (win.isDestroyed()) return;
+    // Re-apply bounds after load to ensure exact mixed-DPI placement on secondary Windows monitors
+    win.setBounds(area);
+    win.webContents.send('neko:config', config);
+    if (config.petEnabled) {
+      win.showInactive();
+    }
   });
 
-  // Keep overlay synced if screen resolution or taskbar changes
-  screen.on('display-metrics-changed', () => {
-    if (!overlayWin || overlayWin.isDestroyed()) return;
-    const nextArea = screen.getPrimaryDisplay().workArea;
-    overlayWin.setBounds(nextArea);
-  });
+  return { win, area, hadContent: false };
+}
 
-  // Stream cursor position to overlay at ~60fps
-  cursorPollTimer = setInterval(() => {
-    if (!overlayWin || overlayWin.isDestroyed() || !config.petEnabled) return;
-    const pt = screen.getCursorScreenPoint();
-    const bounds = overlayWin.getBounds();
-    overlayWin.webContents.send('neko:cursor', {
-      x: pt.x - bounds.x,
-      y: pt.y - bounds.y
+function syncAllDisplayOverlays() {
+  const displays = screen.getAllDisplays();
+  const activeIds = new Set(displays.map((d) => d.id));
+
+  // Remove overlays for disconnected monitors
+  for (const [id, entry] of overlays.entries()) {
+    if (!activeIds.has(id)) {
+      if (entry.win && !entry.win.isDestroyed()) {
+        entry.win.destroy();
+      }
+      overlays.delete(id);
+    }
+  }
+
+  // Create or update overlays for every active monitor
+  for (const d of displays) {
+    const existing = overlays.get(d.id);
+    if (!existing || !existing.win || existing.win.isDestroyed()) {
+      overlays.set(d.id, createSingleDisplayOverlay(d));
+    } else {
+      existing.area = d.workArea;
+      existing.win.setBounds(d.workArea);
+    }
+  }
+
+  const workAreas = displays.map((d) => d.workArea);
+  if (!catEngine) {
+    catEngine = new CatCompanionEngine({
+      bounds: screen.getPrimaryDisplay().workArea,
+      displays: workAreas,
+      breedId: config.breedId,
+      cursorStyleId: config.cursorStyleId,
+      scale: config.scale,
+      speedSetting: config.speedSetting,
+      collar: config.collar,
+      edgeSitEnabled: config.edgeSitEnabled
     });
+  } else {
+    catEngine.setDisplays(workAreas);
+  }
+}
+
+function startMultiMonitorLoop() {
+  lastTickMs = Date.now();
+  animTimer = setInterval(() => {
+    if (!catEngine || !config.petEnabled) return;
+
+    const now = Date.now();
+    const dt = Math.min(0.1, Math.max(0.001, (now - lastTickMs) / 1000));
+    lastTickMs = now;
+
+    const pt = screen.getCursorScreenPoint();
+    catEngine.setTarget(pt.x, pt.y);
+    catEngine.update(dt);
+
+    const frame = catEngine.getRenderState();
+    const margin = 24 * frame.scale + 48;
+
+    for (const entry of overlays.values()) {
+      if (!entry.win || entry.win.isDestroyed() || entry.win.webContents.isLoading()) continue;
+      const a = entry.area;
+
+      const catInArea =
+        frame.x >= a.x - margin &&
+        frame.x <= a.x + a.width + margin &&
+        frame.y >= a.y - margin &&
+        frame.y <= a.y + a.height + margin;
+
+      const anyParticleInArea = frame.particles.some(
+        (p) => p.x >= a.x - 40 && p.x <= a.x + a.width + 40 && p.y >= a.y - 40 && p.y <= a.y + a.height + 40
+      );
+
+      if (catInArea || anyParticleInArea) {
+        entry.hadContent = true;
+        entry.win.webContents.send('neko:frame', {
+          visible: true,
+          originX: a.x,
+          originY: a.y,
+          renderStyle: config.renderStyle,
+          frame
+        });
+      } else if (entry.hadContent) {
+        entry.hadContent = false;
+        entry.win.webContents.send('neko:frame', { visible: false });
+      }
+    }
   }, 16);
 }
 
@@ -307,7 +394,7 @@ function openSettingsWindow() {
 
   settingsWin = new BrowserWindow({
     width: 960,
-    height: 740,
+    height: 760,
     minWidth: 760,
     minHeight: 600,
     title: 'NekoCursor — 可愛貓咪 Windows 游標夥伴',
@@ -367,13 +454,18 @@ app.whenReady().then(() => {
   tray.on('double-click', () => openSettingsWindow());
   updateTrayMenu();
 
-  createOverlayWindow();
+  syncAllDisplayOverlays();
+  screen.on('display-added', syncAllDisplayOverlays);
+  screen.on('display-removed', syncAllDisplayOverlays);
+  screen.on('display-metrics-changed', syncAllDisplayOverlays);
+
+  startMultiMonitorLoop();
   openSettingsWindow();
 
   mouseHook = new WindowsMouseHook();
   mouseHook.on('click', (btn) => {
-    if (overlayWin && !overlayWin.isDestroyed() && config.petEnabled) {
-      overlayWin.webContents.send('neko:click', btn);
+    if (catEngine && config.petEnabled) {
+      catEngine.onMouseClick(btn);
     }
   });
   mouseHook.start();
@@ -381,8 +473,15 @@ app.whenReady().then(() => {
 
 app.on('before-quit', async (e) => {
   isQuitting = true;
-  if (cursorPollTimer) clearInterval(cursorPollTimer);
+  if (animTimer) clearInterval(animTimer);
   if (mouseHook) mouseHook.stop();
+
+  for (const entry of overlays.values()) {
+    if (entry.win && !entry.win.isDestroyed()) {
+      entry.win.destroy();
+    }
+  }
+  overlays.clear();
 
   if (config.systemCursorEnabled && config.restoreOnQuit && cursorManager) {
     e.preventDefault();

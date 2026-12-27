@@ -34,5 +34,10 @@ contextBridge.exposeInMainWorld('nekoAPI', {
     const handler = (_, action) => cb(action);
     ipcRenderer.on('neko:action', handler);
     return () => ipcRenderer.removeListener('neko:action', handler);
+  },
+  onFrame: (cb) => {
+    const handler = (_, payload) => cb(payload);
+    ipcRenderer.on('neko:frame', handler);
+    return () => ipcRenderer.removeListener('neko:frame', handler);
   }
 });

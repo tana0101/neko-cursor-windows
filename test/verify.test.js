@@ -249,6 +249,44 @@ test('8. WindowsCursorManager exports standalone packs cleanly in both pixel and
   }
 });
 
+test('9. Multi-monitor CatCompanionEngine crosses seamlessly into secondary monitors (right & negative-X left) and sits on secondary taskbar', () => {
+  const displays = [
+    { x: -1920, y: 0, width: 1920, height: 1040 }, // Left secondary monitor (negative X)
+    { x: 0, y: 0, width: 1920, height: 1040 },     // Primary monitor
+    { x: 1920, y: 0, width: 1920, height: 1040 }   // Right secondary monitor
+  ];
+  const engine = new CatCompanionEngine({
+    bounds: displays[1],
+    displays,
+    breedId: 'silver_shaded',
+    cursorStyleId: 'teaser',
+    scale: 3
+  });
+
+  // Start near right edge of primary monitor, move cursor onto right monitor (x=2400)
+  engine.x = 1850;
+  engine.y = 500;
+  engine.setTarget(2400, 500);
+  for (let i = 0; i < 60; i++) engine.update(0.05);
+  assert.ok(engine.x > 2050, `Cat should cross into right monitor, got x=${engine.x}`);
+
+  // Now move cursor far left into negative-X monitor (x=-500)
+  engine.x = 50;
+  engine.y = 500;
+  engine.setTarget(-500, 500);
+  for (let i = 0; i < 60; i++) engine.update(0.05);
+  assert.ok(engine.x < -150, `Cat should cross into negative-X left monitor, got x=${engine.x}`);
+
+  // Taskbar peek works on secondary monitor bottom edge too!
+  engine.x = 2400;
+  engine.y = 1010;
+  engine.setTarget(2400, 1010);
+  engine.enterState('sit');
+  engine.cursorIdleSeconds = 3.0;
+  engine.update(0.05);
+  assert.strictEqual(engine.state, 'peek', 'Cat should peek on secondary monitor taskbar');
+});
+
 if (!process.exitCode) {
   console.log(`\nAll ${passed} verification tests passed!`);
 }

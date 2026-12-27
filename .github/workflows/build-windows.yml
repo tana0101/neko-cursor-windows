@@ -58,18 +58,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v1.0.0' }
+          $pkgVer = node -p "require('./package.json').version"
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$pkgVer" }
           $notes = @(
             '## NekoCursor 貓咪游標夥伴（Windows 版）',
             '',
-            '收錄 **10 隻專屬貓咪**（純橘貓、白橘貓、黑貓、虎斑貓、黑面賓士貓、白臉賓士貓、玳瑁貓、暹羅貓、銀漸層、黑波斯貓），支援 **✨ 動畫版** 與 **👾 像素版** 一鍵切換！',
+            '收錄 **10 隻專屬貓咪**（純橘貓、白橘貓、黑貓、虎斑貓、黑面賓士貓、白臉賓士貓、玳瑁貓、暹羅貓、銀漸層、黑波斯貓），支援 **✨ 動畫版** 與 **👾 像素版** 一鍵切換，並完整支援 **多螢幕跨屏跟隨**！',
             '',
             '### 下載說明',
             '- **`NekoCursor-Windows-Portable.exe`**（推薦）：免安裝單一執行檔，下載後直接雙擊就能用！',
             '- **`NekoCursor-Windows-Setup.exe`**：標準安裝版（會建立桌面捷徑）。',
             '- **`NekoCursor-CursorPacks-100sets.zip`**：獨立 100 組 `.cur` / `.ani` Windows 游標安裝包（內附 PowerShell 一鍵套用與還原腳本）。',
             '',
-            '> Windows 首次執行未簽章執行檔若跳出 SmartScreen 藍窗，點「**其他資訊 → 仍要執行**」即可。'
+            '> Windows 首次執行未簽章執行檔若跳出 SmartScreen 藍窗，點「**其他資訊 → 仍要執行**」即可；若有疑慮也可安裝 Node.js 20+ 從原始碼自行啟動（不會被阻擋）。'
           ) -join "`n"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
