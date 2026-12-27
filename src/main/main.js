@@ -445,63 +445,78 @@ function registerIpc() {
   });
 }
 
-app.whenReady().then(() => {
-  loadConfig();
-  cursorManager = new WindowsCursorManager(app.getPath('userData'));
-  registerIpc();
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
-  tray = new Tray(buildBreedTrayIcon(config.breedId));
-  tray.on('double-click', () => openSettingsWindow());
-  updateTrayMenu();
-
-  syncAllDisplayOverlays();
-  screen.on('display-added', syncAllDisplayOverlays);
-  screen.on('display-removed', syncAllDisplayOverlays);
-  screen.on('display-metrics-changed', syncAllDisplayOverlays);
-
-  startMultiMonitorLoop();
-  openSettingsWindow();
-
-  if (config.systemCursorEnabled) {
-    cursorManager.applyCursorTheme(config.breedId, config.cursorStyleId, config.renderStyle).catch((err) => {
-      console.error('Failed to restore active cursor theme on startup:', err);
-    });
-  }
-
-  mouseHook = new WindowsMouseHook();
-  mouseHook.on('click', (btn) => {
-    if (catEngine && config.petEnabled) {
-      catEngine.onMouseClick(btn);
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    openSettingsWindow();
+    if (settingsWin && !settingsWin.isDestroyed()) {
+      if (settingsWin.isMinimized()) settingsWin.restore();
+      settingsWin.show();
+      settingsWin.focus();
     }
   });
-  mouseHook.start();
-});
 
-app.on('before-quit', async (e) => {
-  isQuitting = true;
-  if (animTimer) clearInterval(animTimer);
-  if (mouseHook) mouseHook.stop();
+  app.whenReady().then(() => {
+    loadConfig();
+    cursorManager = new WindowsCursorManager(app.getPath('userData'));
+    registerIpc();
 
-  for (const entry of overlays.values()) {
-    if (entry.win && !entry.win.isDestroyed()) {
-      entry.win.destroy();
+    tray = new Tray(buildBreedTrayIcon(config.breedId));
+    tray.on('double-click', () => openSettingsWindow());
+    updateTrayMenu();
+
+    syncAllDisplayOverlays();
+    screen.on('display-added', syncAllDisplayOverlays);
+    screen.on('display-removed', syncAllDisplayOverlays);
+    screen.on('display-metrics-changed', syncAllDisplayOverlays);
+
+    startMultiMonitorLoop();
+    openSettingsWindow();
+
+    if (config.systemCursorEnabled) {
+      cursorManager.applyCursorTheme(config.breedId, config.cursorStyleId, config.renderStyle).catch((err) => {
+        console.error('Failed to restore active cursor theme on startup:', err);
+      });
     }
-  }
-  overlays.clear();
 
-  if (config.systemCursorEnabled && config.restoreOnQuit && cursorManager) {
-    e.preventDefault();
-    config.systemCursorEnabled = false;
-    saveConfig();
-    try {
-      await cursorManager.restoreDefaultCursors();
-    } catch (_) {
-      // ignore on exit
+    mouseHook = new WindowsMouseHook();
+    mouseHook.on('click', (btn) => {
+      if (catEngine && config.petEnabled) {
+        catEngine.onMouseClick(btn);
+      }
+    });
+    mouseHook.start();
+  });
+
+  app.on('before-quit', async (e) => {
+    isQuitting = true;
+    if (animTimer) clearInterval(animTimer);
+    if (mouseHook) mouseHook.stop();
+
+    for (const entry of overlays.values()) {
+      if (entry.win && !entry.win.isDestroyed()) {
+        entry.win.destroy();
+      }
     }
-    app.exit(0);
-  }
-});
+    overlays.clear();
 
-app.on('window-all-closed', () => {
-  // Keep running in system tray
-});
+    if (config.systemCursorEnabled && config.restoreOnQuit && cursorManager) {
+      e.preventDefault();
+      config.systemCursorEnabled = false;
+      saveConfig();
+      try {
+        await cursorManager.restoreDefaultCursors();
+      } catch (_) {
+        // ignore on exit
+      }
+      app.exit(0);
+    }
+  });
+
+  app.on('window-all-closed', () => {
+    // Keep running in system tray
+  });
+}
