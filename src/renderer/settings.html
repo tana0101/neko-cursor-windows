@@ -75,6 +75,10 @@
         <section class="card">
           <div class="section-head">
             <h2>Windows 系統游標與行為設定</h2>
+            <span id="cursorActivePill" class="status-pill status-pill-off" aria-live="polite">
+              <span class="status-dot"></span>
+              <span id="cursorActiveText">未啟用</span>
+            </span>
           </div>
 
           <div class="controls-list">
@@ -105,9 +109,9 @@
           </div>
 
           <div class="win-actions">
-            <button id="applyWinCursorBtn" class="btn-primary">✨ 套用到 Windows 系統游標</button>
-            <button id="restoreWinCursorBtn" class="btn-secondary">↩️ 還原預設游標</button>
+            <button id="toggleCursorToyBtn" class="btn-toggle-cursor">✨ 啟用游標玩具</button>
             <button id="exportPackBtn" class="btn-outline">📦 匯出獨立 .cur/.ani 安裝包</button>
+            <button id="restoreWinCursorBtn" class="btn-secondary">↩️ 強制還原預設</button>
           </div>
           <p id="statusToast" class="status-toast" aria-live="polite"></p>
         </section>

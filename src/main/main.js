@@ -170,7 +170,7 @@ function updateTrayMenu() {
       click: (item) => applyConfigUpdate({ petEnabled: item.checked })
     },
     {
-      label: '套用 Windows 系統游標',
+      label: '啟用游標玩具（Windows 系統游標）',
       type: 'checkbox',
       checked: config.systemCursorEnabled,
       click: (item) => toggleSystemCursor(item.checked)
@@ -462,6 +462,12 @@ app.whenReady().then(() => {
   startMultiMonitorLoop();
   openSettingsWindow();
 
+  if (config.systemCursorEnabled) {
+    cursorManager.applyCursorTheme(config.breedId, config.cursorStyleId, config.renderStyle).catch((err) => {
+      console.error('Failed to restore active cursor theme on startup:', err);
+    });
+  }
+
   mouseHook = new WindowsMouseHook();
   mouseHook.on('click', (btn) => {
     if (catEngine && config.petEnabled) {
@@ -486,6 +492,7 @@ app.on('before-quit', async (e) => {
   if (config.systemCursorEnabled && config.restoreOnQuit && cursorManager) {
     e.preventDefault();
     config.systemCursorEnabled = false;
+    saveConfig();
     try {
       await cursorManager.restoreDefaultCursors();
     } catch (_) {

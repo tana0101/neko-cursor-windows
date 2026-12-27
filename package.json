@@ -1,6 +1,6 @@
 {
   "name": "neko-cursor-windows",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Cute cat Windows cursor switcher & multi-monitor desktop cursor-chasing cat companion (10 custom cats x Pixel & Anime modes + 5 cursor toys)",
   "author": "tana0101",
   "main": "src/main/main.js",

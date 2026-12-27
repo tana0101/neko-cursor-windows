@@ -26,7 +26,9 @@
   const edgeSitToggle = document.getElementById('edgeSitToggle');
   const restoreOnQuitToggle = document.getElementById('restoreOnQuitToggle');
 
-  const applyWinCursorBtn = document.getElementById('applyWinCursorBtn');
+  const toggleCursorToyBtn = document.getElementById('toggleCursorToyBtn');
+  const cursorActivePill = document.getElementById('cursorActivePill');
+  const cursorActiveText = document.getElementById('cursorActiveText');
   const restoreWinCursorBtn = document.getElementById('restoreWinCursorBtn');
   const exportPackBtn = document.getElementById('exportPackBtn');
   const renderStyleBtns = document.querySelectorAll('[data-render-style]');
@@ -198,6 +200,14 @@
     edgeSitToggle.checked = Boolean(state.edgeSitEnabled);
     restoreOnQuitToggle.checked = Boolean(state.restoreOnQuit);
 
+    const cursorActive = Boolean(state.systemCursorEnabled);
+    toggleCursorToyBtn.classList.toggle('is-active', cursorActive);
+    toggleCursorToyBtn.textContent = cursorActive ? '⏹️ 關閉游標玩具' : '✨ 啟用游標玩具';
+    cursorActivePill.className = cursorActive
+      ? 'status-pill status-pill-on'
+      : 'status-pill status-pill-off';
+    cursorActiveText.textContent = cursorActive ? '目前啟用中' : '未啟用';
+
     playgroundWrap.style.cursor = window.NekoCursors.renderCursorCSS(
       state.cursorStyleId,
       state.breedId,
@@ -234,27 +244,49 @@
     });
   });
 
-  applyWinCursorBtn.addEventListener('click', async () => {
+  toggleCursorToyBtn.addEventListener('click', async () => {
     if (!isElectron) {
-      showToast('網頁預覽模式無法直接改作業系統游標；請在 Windows 上執行 `npm start` 或安裝版 `.exe`！');
+      state.systemCursorEnabled = !state.systemCursorEnabled;
+      syncUI();
+      showToast(
+        state.systemCursorEnabled
+          ? '預覽模式：已模擬「啟用游標玩具」狀態（Windows 桌面版會即時套用系統游標）'
+          : '預覽模式：已切換為「未啟用」狀態'
+      );
       return;
     }
+    toggleCursorToyBtn.disabled = true;
     try {
-      const res = await window.nekoAPI.applySystemCursor();
-      showToast(res.message || '已套用 Windows 系統游標！');
+      if (state.systemCursorEnabled) {
+        const res = await window.nekoAPI.restoreSystemCursor();
+        state.systemCursorEnabled = false;
+        syncUI();
+        showToast(res.message || '已關閉游標玩具，並還原回 Windows 預設游標！');
+      } else {
+        const res = await window.nekoAPI.applySystemCursor();
+        state.systemCursorEnabled = true;
+        syncUI();
+        showToast(res.message || '已啟用游標玩具！之後切換玩具與貓咪都會即時套用。');
+      }
     } catch (err) {
-      showToast(`套用失敗：${err.message}`, true);
+      showToast(`切換失敗：${err.message}`, true);
+    } finally {
+      toggleCursorToyBtn.disabled = false;
     }
   });
 
   restoreWinCursorBtn.addEventListener('click', async () => {
     if (!isElectron) {
+      state.systemCursorEnabled = false;
+      syncUI();
       showToast('網頁預覽模式未改動系統游標。');
       return;
     }
     try {
       const res = await window.nekoAPI.restoreSystemCursor();
-      showToast(res.message || '已還原預設游標！');
+      state.systemCursorEnabled = false;
+      syncUI();
+      showToast(res.message || '已強制還原 Windows 預設游標！');
     } catch (err) {
       showToast(`還原失敗：${err.message}`, true);
     }
@@ -262,7 +294,7 @@
 
   exportPackBtn.addEventListener('click', async () => {
     if (!isElectron) {
-      showToast('在專案目錄執行 `npm run generate-cursors` 即可一次匯出全部 7 隻貓咪（像素＋動畫版）的 Windows 游標安裝包！');
+      showToast('在專案目錄執行 `npm run generate-cursors` 即可一次匯出全部 10 隻貓咪（像素＋動畫版）的 Windows 游標安裝包！');
       return;
     }
     try {
