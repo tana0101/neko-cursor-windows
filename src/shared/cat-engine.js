@@ -26,6 +26,8 @@
       this.speedSetting = opts.speedSetting || 1.0;
       this.collar = Boolean(opts.collar);
       this.edgeSitEnabled = opts.edgeSitEnabled !== false;
+      this.autoPounce = opts.autoPounce !== false;
+      this.canAutoPounce = true;
 
       this.x = this.bounds.x + this.bounds.width * 0.5;
       this.y = this.bounds.y + this.bounds.height * 0.5;
@@ -135,6 +137,7 @@
       if (typeof cfg.speedSetting === 'number') this.speedSetting = cfg.speedSetting;
       if (typeof cfg.collar === 'boolean') this.collar = cfg.collar;
       if (typeof cfg.edgeSitEnabled === 'boolean') this.edgeSitEnabled = cfg.edgeSitEnabled;
+      if (typeof cfg.autoPounce === 'boolean') this.autoPounce = cfg.autoPounce;
     }
 
     getSpritePixelSize() {
@@ -149,6 +152,16 @@
       return NekoCursors.getCursorStyle(this.cursorStyleId);
     }
 
+    wakeFromSleep() {
+      this.cursorIdleSeconds = 0;
+      if (this.state === 'sleep' || this.state === 'yawn') {
+        this.enterState('wake');
+        this.spawnParticle('alert', this.x, this.y - this.getSpritePixelSize() * 0.52);
+        return true;
+      }
+      return false;
+    }
+
     setTarget(x, y) {
       const moved = Math.hypot(x - this.lastTargetX, y - this.lastTargetY);
       this.targetX = x;
@@ -156,13 +169,7 @@
       if (moved > 3) {
         this.lastTargetX = x;
         this.lastTargetY = y;
-        this.cursorIdleSeconds = 0;
-
-        // Wake up startled if sleeping!
-        if (this.state === 'sleep' || this.state === 'yawn') {
-          this.enterState('wake');
-          this.spawnParticle('alert', this.x, this.y - this.getSpritePixelSize() * 0.52);
-        }
+        this.wakeFromSleep();
       }
     }
 
@@ -355,6 +362,8 @@
 
           // Chance to butt-wiggle pounce when getting within mid-range!
           if (
+            this.autoPounce &&
+            this.canAutoPounce !== false &&
             this.pounceCooldown <= 0 &&
             dist > stopDist + 24 &&
             dist < stopDist + 115 &&
@@ -617,6 +626,9 @@
       this.edgeSitEnabled = opts.edgeSitEnabled !== false;
       this.formation = opts.formation === 'train' ? 'train' : 'surround';
       this.sizeVariation = opts.sizeVariation !== false;
+      this.autoPounce = opts.autoPounce !== false;
+      this.orderlyPounce = opts.orderlyPounce !== false;
+      this.swarmPounceCooldown = 0;
 
       this.cursorX = this.bounds.x + this.bounds.width * 0.5 + 80;
       this.cursorY = this.bounds.y + this.bounds.height * 0.5;
@@ -625,7 +637,7 @@
       this.cursorSpeed = 0;
       this.swarmTime = 0;
 
-      // Array<{ breedId, engine, reactionDelay, reactionAccum, pendingX, pendingY, baseAngle }>
+      // Array<{ breedId, engine, reactionDelay, reactionAccum, pendingX, pendingY, wakeDelayTimer }>
       this.cats = [];
 
       const initialBreeds = Array.isArray(opts.activeBreeds) && opts.activeBreeds.length
@@ -682,7 +694,8 @@
           scale: this.baseScale,
           speedSetting: this.speedSetting,
           collar: this.collar,
-          edgeSitEnabled: this.edgeSitEnabled
+          edgeSitEnabled: this.edgeSitEnabled,
+          autoPounce: this.autoPounce
         });
 
         // Spread newly spawned cats nicely around anchor so they never pop on top of each other
@@ -705,7 +718,8 @@
           reactionDelay: idx === 0 ? 0 : Math.min(0.26, 0.045 * idx),
           reactionAccum: 0,
           pendingX: this.cursorX,
-          pendingY: this.cursorY
+          pendingY: this.cursorY,
+          wakeDelayTimer: -1
         };
       });
 
@@ -739,6 +753,8 @@
       if (typeof cfg.edgeSitEnabled === 'boolean') this.edgeSitEnabled = cfg.edgeSitEnabled;
       if (cfg.formation === 'surround' || cfg.formation === 'train') this.formation = cfg.formation;
       if (typeof cfg.sizeVariation === 'boolean') this.sizeVariation = cfg.sizeVariation;
+      if (typeof cfg.autoPounce === 'boolean') this.autoPounce = cfg.autoPounce;
+      if (typeof cfg.orderlyPounce === 'boolean') this.orderlyPounce = cfg.orderlyPounce;
 
       if (Array.isArray(cfg.activeBreeds) && cfg.activeBreeds.length) {
         this.setActiveBreeds(cfg.activeBreeds, false);
@@ -754,7 +770,8 @@
           scale: this.getEffectiveScale(entry.breedId),
           speedSetting: this.speedSetting,
           collar: this.collar,
-          edgeSitEnabled: this.edgeSitEnabled
+          edgeSitEnabled: this.edgeSitEnabled,
+          autoPounce: this.autoPounce
         });
       }
     }
@@ -786,6 +803,7 @@
     triggerPlayfulAction(action) {
       for (let i = 0; i < this.cats.length; i++) {
         const eng = this.cats[i].engine;
+        this.cats[i].wakeDelayTimer = -1;
         eng.triggerPlayfulAction(action);
         // Slightly stagger stateTime so they don't move like synchronized robots!
         eng.stateTime = Math.min(0.22, i * 0.035);
@@ -795,6 +813,7 @@
     update(dt) {
       const clampedDt = Math.min(Math.max(dt, 0.001), 0.1);
       this.swarmTime += clampedDt;
+      if (this.swarmPounceCooldown > 0) this.swarmPounceCooldown -= clampedDt;
 
       const moved = Math.hypot(this.cursorX - this.prevCursorX, this.cursorY - this.prevCursorY);
       this.cursorSpeed = this.cursorSpeed * 0.8 + (moved / clampedDt) * 0.2;
@@ -803,9 +822,36 @@
 
       const n = this.cats.length;
 
+      // Real cursor movement wakes ALL sleeping cats across both Surround & Train modes
+      // in a quick, natural micro-ripple (0 to 0.26s) instead of a slow domino chain!
+      if (moved > 3) {
+        for (let i = 0; i < n; i++) {
+          const entry = this.cats[i];
+          const eng = entry.engine;
+          eng.cursorIdleSeconds = 0;
+          if ((eng.state === 'sleep' || eng.state === 'yawn') && entry.wakeDelayTimer < 0) {
+            entry.wakeDelayTimer = entry.reactionDelay;
+          }
+        }
+      }
+
+      let swarmPouncing = this.cats.some(
+        (c) => c.engine.state === 'wiggle' || c.engine.state === 'pounce'
+      );
+
       for (let i = 0; i < n; i++) {
         const entry = this.cats[i];
         const eng = entry.engine;
+
+        // Fire scheduled micro-ripple wake-up
+        if (entry.wakeDelayTimer >= 0) {
+          entry.wakeDelayTimer -= clampedDt;
+          if (entry.wakeDelayTimer <= 0) {
+            entry.wakeDelayTimer = -1;
+            eng.wakeFromSleep();
+          }
+        }
+
         let goalX = this.cursorX;
         let goalY = this.cursorY;
 
@@ -849,6 +895,19 @@
           eng.stopDistScale = 0.38;
         }
 
+        // Control automatic pouncing per-cat (global toggle + optional multi-cat orderliness)
+        if (!this.autoPounce) {
+          eng.canAutoPounce = false;
+        } else if (n > 1 && this.orderlyPounce) {
+          if (this.formation === 'train') {
+            eng.canAutoPounce = (i === 0);
+          } else {
+            eng.canAutoPounce = !swarmPouncing && this.swarmPounceCooldown <= 0;
+          }
+        } else {
+          eng.canAutoPounce = true;
+        }
+
         // Slight natural reaction lag for followers so the swarm looks organic!
         entry.reactionAccum += clampedDt;
         if (entry.reactionDelay <= 0 || entry.reactionAccum >= entry.reactionDelay) {
@@ -857,8 +916,18 @@
           entry.pendingY = goalY;
         }
 
+        const prevState = eng.state;
         eng.setTarget(entry.pendingX, entry.pendingY);
         eng.update(clampedDt);
+
+        if (
+          this.orderlyPounce &&
+          prevState !== 'wiggle' &&
+          (eng.state === 'wiggle' || eng.state === 'pounce')
+        ) {
+          swarmPouncing = true;
+          this.swarmPounceCooldown = 1.4;
+        }
       }
 
       // Soft pairwise separation pass so cats NEVER stack on top of each other!

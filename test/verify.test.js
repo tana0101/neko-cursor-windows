@@ -334,6 +334,98 @@ test('10. CatSwarmManager supports 10-cat party with Surround & Train formations
   assert.ok(swarm.cats[1].engine.x > 640, 'Second cat in train should follow leader');
 });
 
+test('11. Train mode wakes all sleeping cats in a rapid micro-ripple, and autoPounce / orderlyPounce toggles work cleanly', () => {
+  const allIds = NekoBreeds.BREEDS.map((b) => b.id);
+  const swarm = new CatSwarmManager({
+    bounds: { x: 0, y: 0, width: 1280, height: 720 },
+    activeBreeds: allIds,
+    formation: 'train',
+    autoPounce: true,
+    orderlyPounce: true,
+    scale: 3
+  });
+
+  // Put all 10 cats to sleep in train mode
+  swarm.triggerPlayfulAction('sleep');
+  assert.ok(swarm.cats.every((c) => c.engine.state === 'sleep'), 'All 10 cats should be sleeping');
+
+  // Nudge real mouse cursor once -> all 10 cats wake within ~0.35s instead of slow domino chain!
+  swarm.setTarget(swarm.cursorX + 40, swarm.cursorY + 10);
+  for (let i = 0; i < 8; i++) swarm.update(0.05); // 0.40s total
+  const stillSleeping = swarm.cats.filter((c) => c.engine.state === 'sleep').length;
+  assert.strictEqual(stillSleeping, 0, `Expected 0 cats still sleeping in train mode after 0.4s, got ${stillSleeping}`);
+
+  // Verify autoPounce: false prevents automatic wiggle/pounce even if Math.random() always returns 0
+  const origRandom = Math.random;
+  try {
+    Math.random = () => 0;
+
+    swarm.setConfig({ autoPounce: false, formation: 'surround' });
+    for (const c of swarm.cats) {
+      c.engine.x = 200;
+      c.engine.y = 300;
+      c.engine.enterState('walk');
+      c.engine.stateTime = 1.0;
+      c.engine.pounceCooldown = 0;
+    }
+    swarm.setTarget(295, 300);
+    for (let i = 0; i < 15; i++) swarm.update(0.05);
+    assert.ok(
+      swarm.cats.every((c) => c.engine.state !== 'wiggle' && c.engine.state !== 'pounce'),
+      'No cat should auto-pounce when autoPounce is false'
+    );
+
+    // Manual pounce trigger still works even when autoPounce is false!
+    swarm.triggerPlayfulAction('pounce');
+    assert.ok(swarm.cats.every((c) => c.engine.state === 'wiggle'), 'Manual pounce action should still work');
+
+    // Orderly pounce in train mode: only leader (#0) is permitted to auto-pounce
+    swarm.setConfig({ autoPounce: true, orderlyPounce: true, formation: 'train' });
+    swarm.update(0.05);
+    assert.strictEqual(swarm.cats[0].engine.canAutoPounce, true, 'Train leader should be allowed to auto-pounce');
+    assert.ok(
+      swarm.cats.slice(1).every((c) => c.engine.canAutoPounce === false),
+      'Train followers must not auto-pounce when orderlyPounce is true'
+    );
+
+    // Orderly pounce in surround mode: at most 1 cat enters wiggle/pounce at a time
+    swarm.setConfig({ autoPounce: true, orderlyPounce: true, formation: 'surround' });
+    swarm.swarmPounceCooldown = 0;
+    swarm.setTarget(640, 360);
+    for (const c of swarm.cats) {
+      c.engine.enterState('walk');
+      c.engine.stateTime = 1.0;
+      c.engine.pounceCooldown = 0;
+      c.engine.x = 640;
+      c.engine.y = 360;
+    }
+    swarm.update(0.05);
+    const orderlyPouncers = swarm.cats.filter(
+      (c) => c.engine.state === 'wiggle' || c.engine.state === 'pounce'
+    ).length;
+    assert.ok(orderlyPouncers <= 1, `Orderly surround should allow at most 1 pouncing cat, got ${orderlyPouncers}`);
+
+    // Free-for-all mode (orderlyPounce: false): multiple cats can auto-pounce freely
+    swarm.setConfig({ autoPounce: true, orderlyPounce: false, formation: 'surround' });
+    for (const c of swarm.cats) {
+      c.engine.enterState('walk');
+      c.engine.stateTime = 1.0;
+      c.engine.pounceCooldown = 0;
+      c.engine.x = 640;
+      c.engine.y = 360;
+      c.pendingX = 640 + 85;
+      c.pendingY = 360;
+    }
+    swarm.update(0.05);
+    const freePouncers = swarm.cats.filter(
+      (c) => c.engine.state === 'wiggle' || c.engine.state === 'pounce'
+    ).length;
+    assert.ok(freePouncers > 1, `Free party mode should allow multiple cats to pounce, got ${freePouncers}`);
+  } finally {
+    Math.random = origRandom;
+  }
+});
+
 if (!process.exitCode) {
   console.log(`\nAll ${passed} verification tests passed!`);
 }

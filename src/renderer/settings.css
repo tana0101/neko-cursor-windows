@@ -306,6 +306,11 @@ body {
   color: var(--muted);
 }
 
+.toggle-inline.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .breed-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

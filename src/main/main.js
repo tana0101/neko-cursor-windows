@@ -32,6 +32,8 @@ const DEFAULT_CONFIG = {
   activeBreeds: ['white_orange'],
   formation: 'surround', // 'surround' | 'train'
   sizeVariation: true,
+  autoPounce: true,
+  orderlyPounce: true,
   cursorStyleId: 'teaser',
   renderStyle: 'anime', // 'pixel' | 'anime'
   scale: 3,
@@ -61,6 +63,8 @@ function normalizeConfig(raw) {
   merged.multiCatMode = Boolean(merged.multiCatMode);
   merged.formation = merged.formation === 'train' ? 'train' : 'surround';
   merged.sizeVariation = merged.sizeVariation !== false;
+  merged.autoPounce = merged.autoPounce !== false;
+  merged.orderlyPounce = merged.orderlyPounce !== false;
 
   const validList = [];
   const seen = new Set();
@@ -212,6 +216,20 @@ function updateTrayMenu() {
           type: 'radio',
           checked: config.formation === 'train',
           click: () => applyConfigUpdate({ formation: 'train' })
+        },
+        { type: 'separator' },
+        {
+          label: '自動搖屁股飛撲',
+          type: 'checkbox',
+          checked: config.autoPounce,
+          click: (item) => applyConfigUpdate({ autoPounce: item.checked })
+        },
+        {
+          label: '多貓有序飛撲（不亂衝隊形）',
+          type: 'checkbox',
+          enabled: config.autoPounce,
+          checked: config.orderlyPounce,
+          click: (item) => applyConfigUpdate({ orderlyPounce: item.checked })
         },
         { type: 'separator' },
         {
@@ -430,6 +448,8 @@ function syncAllDisplayOverlays() {
       activeBreeds: config.activeBreeds,
       formation: config.formation,
       sizeVariation: config.sizeVariation,
+      autoPounce: config.autoPounce,
+      orderlyPounce: config.orderlyPounce,
       cursorStyleId: config.cursorStyleId,
       scale: config.scale,
       speedSetting: config.speedSetting,

@@ -23,12 +23,15 @@
   const speedRange = document.getElementById('speedRange');
   const speedLabel = document.getElementById('speedLabel');
   const petEnabledToggle = document.getElementById('petEnabledToggle');
+  const autoPounceToggle = document.getElementById('autoPounceToggle');
   const edgeSitToggle = document.getElementById('edgeSitToggle');
   const restoreOnQuitToggle = document.getElementById('restoreOnQuitToggle');
 
   const multiCatBar = document.getElementById('multiCatBar');
   const multiCountBadge = document.getElementById('multiCountBadge');
   const sizeVariationToggle = document.getElementById('sizeVariationToggle');
+  const orderlyPouncePill = document.getElementById('orderlyPouncePill');
+  const orderlyPounceToggle = document.getElementById('orderlyPounceToggle');
   const selectAllCatsBtn = document.getElementById('selectAllCatsBtn');
   const keepOneCatBtn = document.getElementById('keepOneCatBtn');
   const catModeBtns = document.querySelectorAll('[data-cat-mode]');
@@ -47,6 +50,8 @@
     activeBreeds: ['white_orange'],
     formation: 'surround',
     sizeVariation: true,
+    autoPounce: true,
+    orderlyPounce: true,
     cursorStyleId: 'teaser',
     renderStyle: 'anime',
     scale: 3,
@@ -72,6 +77,8 @@
     activeBreeds: state.activeBreeds,
     formation: state.formation,
     sizeVariation: state.sizeVariation,
+    autoPounce: state.autoPounce,
+    orderlyPounce: state.orderlyPounce,
     cursorStyleId: state.cursorStyleId,
     scale: state.scale,
     collar: state.collar
@@ -264,6 +271,12 @@
       btn.classList.toggle('active', btn.dataset.formation === state.formation);
     });
     sizeVariationToggle.checked = Boolean(state.sizeVariation);
+    autoPounceToggle.checked = Boolean(state.autoPounce);
+    orderlyPounceToggle.checked = Boolean(state.orderlyPounce);
+    orderlyPounceToggle.disabled = !state.autoPounce;
+    if (orderlyPouncePill) {
+      orderlyPouncePill.classList.toggle('is-disabled', !state.autoPounce);
+    }
 
     playgroundCanvas.style.imageRendering = state.renderStyle === 'pixel' ? 'pixelated' : 'auto';
     collarToggle.checked = Boolean(state.collar);
@@ -336,6 +349,15 @@
     updateConfig({ sizeVariation: sizeVariationToggle.checked });
   });
 
+  orderlyPounceToggle.addEventListener('change', () => {
+    updateConfig({ orderlyPounce: orderlyPounceToggle.checked });
+    showToast(
+      orderlyPounceToggle.checked
+        ? '已開啟「有序飛撲」：小火車僅領頭貓飛撲、圍觀不互相搶撲！'
+        : '已切為「自由飛撲」：所有主子照各自個性隨時飛撲狂歡！'
+    );
+  });
+
   selectAllCatsBtn.addEventListener('click', () => {
     const allIds = window.NekoBreeds.BREEDS.map((b) => b.id);
     updateConfig({ multiCatMode: true, activeBreeds: allIds });
@@ -351,6 +373,14 @@
   scaleRange.addEventListener('input', () => updateConfig({ scale: Number(scaleRange.value) }));
   speedRange.addEventListener('input', () => updateConfig({ speedSetting: Number(speedRange.value) }));
   petEnabledToggle.addEventListener('change', () => updateConfig({ petEnabled: petEnabledToggle.checked }));
+  autoPounceToggle.addEventListener('change', () => {
+    updateConfig({ autoPounce: autoPounceToggle.checked });
+    showToast(
+      autoPounceToggle.checked
+        ? '已開啟「自動搖屁股飛撲」'
+        : '已關閉「自動搖屁股飛撲」，貓咪將保持平順跟隨！'
+    );
+  });
   edgeSitToggle.addEventListener('change', () => updateConfig({ edgeSitEnabled: edgeSitToggle.checked }));
   restoreOnQuitToggle.addEventListener('change', () => updateConfig({ restoreOnQuit: restoreOnQuitToggle.checked }));
 
