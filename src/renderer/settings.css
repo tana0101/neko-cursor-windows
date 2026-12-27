@@ -243,6 +243,69 @@ body {
   backdrop-filter: blur(4px);
 }
 
+.section-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mini-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.mini-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.mini-seg-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.multi-cat-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: #fff6ea;
+  border: 1px solid #f2d3b1;
+}
+
+.multi-cat-bar.hidden {
+  display: none;
+}
+
+.multi-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.multi-bar-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
 .breed-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -256,6 +319,7 @@ body {
 }
 
 .breed-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -277,6 +341,23 @@ body {
   border-color: var(--primary);
   background: #fff3e8;
   box-shadow: 0 0 0 3px rgba(231, 111, 81, 0.18);
+}
+
+.breed-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .breed-card canvas {

@@ -1,7 +1,7 @@
 /**
- * Electron Main Process for NekoCursor (Windows Cat Cursor + Multi-Monitor Desktop Pet Companion).
- * Runs one authoritative CatCompanionEngine in main and synchronizes per-display transparent
- * click-through overlays so the cat roams seamlessly across all connected monitors with native DPI!
+ * Electron Main Process for NekoCursor (Windows Cat Cursor + Multi-Monitor & Multi-Cat Desktop Companion).
+ * Enforces single-instance lock, runs one authoritative CatSwarmManager in main, and synchronizes
+ * per-display native-DPI transparent click-through overlays for 1 to 10 cats simultaneously!
  */
 'use strict';
 
@@ -21,13 +21,17 @@ const {
 const NekoBreeds = require('../shared/breeds');
 const NekoSprites = require('../shared/pixel-sprites');
 const NekoCursors = require('../shared/cursor-sprites');
-const { CatCompanionEngine } = require('../shared/cat-engine');
+const { CatSwarmManager } = require('../shared/cat-engine');
 const { encodePNG } = require('./cursor-binary');
 const { WindowsCursorManager } = require('./windows-cursor');
 const { WindowsMouseHook } = require('./win-mouse-hook');
 
 const DEFAULT_CONFIG = {
   breedId: 'white_orange',
+  multiCatMode: false,
+  activeBreeds: ['white_orange'],
+  formation: 'surround', // 'surround' | 'train'
+  sizeVariation: true,
   cursorStyleId: 'teaser',
   renderStyle: 'anime', // 'pixel' | 'anime'
   scale: 3,
@@ -42,7 +46,7 @@ const DEFAULT_CONFIG = {
 let config = { ...DEFAULT_CONFIG };
 // Map<displayId, { win: BrowserWindow, area: Rectangle, hadContent: boolean }>
 const overlays = new Map();
-let catEngine = null;
+let catSwarm = null;
 let settingsWin = null;
 let tray = null;
 let animTimer = null;
@@ -51,6 +55,36 @@ let cursorManager = null;
 let mouseHook = null;
 let isQuitting = false;
 
+function normalizeConfig(raw) {
+  const merged = { ...DEFAULT_CONFIG, ...(raw || {}) };
+  merged.breedId = NekoBreeds.getBreed(merged.breedId).id;
+  merged.multiCatMode = Boolean(merged.multiCatMode);
+  merged.formation = merged.formation === 'train' ? 'train' : 'surround';
+  merged.sizeVariation = merged.sizeVariation !== false;
+
+  const validList = [];
+  const seen = new Set();
+  if (Array.isArray(merged.activeBreeds)) {
+    for (const id of merged.activeBreeds) {
+      const valid = NekoBreeds.getBreed(id).id;
+      if (!seen.has(valid)) {
+        seen.add(valid);
+        validList.push(valid);
+      }
+    }
+  }
+  if (!validList.length) validList.push(merged.breedId);
+  if (!merged.multiCatMode) {
+    merged.activeBreeds = [merged.breedId];
+  } else {
+    merged.activeBreeds = validList;
+    if (!seen.has(merged.breedId)) {
+      merged.breedId = validList[0];
+    }
+  }
+  return merged;
+}
+
 function getConfigPath() {
   return path.join(app.getPath('userData'), 'config.json');
 }
@@ -58,11 +92,9 @@ function getConfigPath() {
 function loadConfig() {
   try {
     const raw = fs.readFileSync(getConfigPath(), 'utf8');
-    const parsed = JSON.parse(raw);
-    config = { ...DEFAULT_CONFIG, ...parsed };
-    config.breedId = NekoBreeds.getBreed(config.breedId).id;
+    config = normalizeConfig(JSON.parse(raw));
   } catch (_) {
-    config = { ...DEFAULT_CONFIG };
+    config = normalizeConfig(DEFAULT_CONFIG);
   }
 }
 
@@ -82,7 +114,7 @@ function buildBreedTrayIcon(breedId) {
 }
 
 function broadcastConfig() {
-  if (catEngine) catEngine.setConfig(config);
+  if (catSwarm) catSwarm.setConfig(config);
   for (const entry of overlays.values()) {
     if (entry.win && !entry.win.isDestroyed()) {
       entry.win.webContents.send('neko:config', config);
@@ -104,17 +136,35 @@ function syncOverlayVisibility() {
   }
 }
 
+function toggleBreedInMultiCat(breedId) {
+  const current = config.activeBreeds.slice();
+  const idx = current.indexOf(breedId);
+  if (idx >= 0) {
+    if (current.length <= 1) return; // Always keep at least 1 cat
+    current.splice(idx, 1);
+    const nextLead = current.includes(config.breedId) ? config.breedId : current[0];
+    applyConfigUpdate({ multiCatMode: true, activeBreeds: current, breedId: nextLead });
+  } else {
+    current.push(breedId);
+    applyConfigUpdate({ multiCatMode: true, activeBreeds: current, breedId });
+  }
+}
+
 function updateTrayMenu() {
   if (!tray) return;
   tray.setImage(buildBreedTrayIcon(config.breedId));
   const currentBreed = NekoBreeds.getBreed(config.breedId);
   const currentStyle = NekoCursors.getCursorStyle(config.cursorStyleId);
   const modeLabel = config.renderStyle === 'anime' ? '動畫版' : '像素版';
-  tray.setToolTip(`NekoCursor 貓咪游標夥伴 — ${currentBreed.name} (${modeLabel}) × ${currentStyle.name}`);
+  const catSummary = config.multiCatMode && config.activeBreeds.length > 1
+    ? `${config.activeBreeds.length} 隻貓同屏`
+    : currentBreed.name;
+
+  tray.setToolTip(`NekoCursor 貓咪游標夥伴 — ${catSummary} (${modeLabel}) × ${currentStyle.name}`);
 
   const menu = Menu.buildFromTemplate([
     {
-      label: `🐱 打開控制面板 (${currentBreed.name}・${modeLabel})`,
+      label: `🐱 打開控制面板 (${catSummary}・${modeLabel})`,
       click: () => openSettingsWindow()
     },
     { type: 'separator' },
@@ -136,13 +186,67 @@ function updateTrayMenu() {
       ]
     },
     {
-      label: '切換貓咪品種',
-      submenu: NekoBreeds.BREEDS.map((b) => ({
-        label: `${b.name} (${b.enName})`,
-        type: 'radio',
-        checked: config.breedId === b.id,
-        click: () => applyConfigUpdate({ breedId: b.id })
-      }))
+      label: '多貓同屏設定',
+      submenu: [
+        {
+          label: '開啟多貓同屏模式',
+          type: 'checkbox',
+          checked: config.multiCatMode,
+          click: (item) => {
+            if (item.checked) {
+              applyConfigUpdate({ multiCatMode: true, activeBreeds: config.activeBreeds });
+            } else {
+              applyConfigUpdate({ multiCatMode: false, activeBreeds: [config.breedId] });
+            }
+          }
+        },
+        { type: 'separator' },
+        {
+          label: '⭕ 隊形：圍觀游標',
+          type: 'radio',
+          checked: config.formation === 'surround',
+          click: () => applyConfigUpdate({ formation: 'surround' })
+        },
+        {
+          label: '🚂 隊形：跟屁蟲小火車',
+          type: 'radio',
+          checked: config.formation === 'train',
+          click: () => applyConfigUpdate({ formation: 'train' })
+        },
+        { type: 'separator' },
+        {
+          label: '🎉 10 隻主子全開派對！',
+          click: () => applyConfigUpdate({
+            multiCatMode: true,
+            activeBreeds: NekoBreeds.BREEDS.map((b) => b.id)
+          })
+        },
+        {
+          label: '🐱 回到單貓模式',
+          click: () => applyConfigUpdate({
+            multiCatMode: false,
+            activeBreeds: [config.breedId]
+          })
+        }
+      ]
+    },
+    {
+      label: config.multiCatMode ? '勾選上場貓咪（多選）' : '切換貓咪品種',
+      submenu: NekoBreeds.BREEDS.map((b) => (
+        config.multiCatMode
+          ? {
+              label: `${b.name} (${b.enName})`,
+              type: 'checkbox',
+              checked: config.activeBreeds.includes(b.id),
+              click: () => toggleBreedInMultiCat(b.id)
+            }
+          : {
+              label: `${b.name} (${b.enName})`,
+              type: 'radio',
+              checked: config.breedId === b.id,
+              click: () => applyConfigUpdate({ breedId: b.id, activeBreeds: [b.id] })
+            }
+      ))
     },
     {
       label: '切換游標玩具',
@@ -203,8 +307,8 @@ function updateTrayMenu() {
 }
 
 function sendAction(action) {
-  if (catEngine) {
-    catEngine.triggerPlayfulAction(action);
+  if (catSwarm) {
+    catSwarm.triggerPlayfulAction(action);
   }
 }
 
@@ -212,7 +316,7 @@ async function applyConfigUpdate(partial) {
   const prevBreed = config.breedId;
   const prevStyle = config.cursorStyleId;
   const prevRender = config.renderStyle;
-  config = { ...config, ...partial };
+  config = normalizeConfig({ ...config, ...partial });
   saveConfig();
   syncOverlayVisibility();
   broadcastConfig();
@@ -277,7 +381,6 @@ function createSingleDisplayOverlay(display) {
     }
   });
 
-  // Ensure click-through across the whole transparent overlay!
   win.setIgnoreMouseEvents(true, { forward: true });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -285,7 +388,6 @@ function createSingleDisplayOverlay(display) {
   win.loadFile(path.join(__dirname, '../renderer/overlay.html'));
   win.webContents.once('did-finish-load', () => {
     if (win.isDestroyed()) return;
-    // Re-apply bounds after load to ensure exact mixed-DPI placement on secondary Windows monitors
     win.setBounds(area);
     win.webContents.send('neko:config', config);
     if (config.petEnabled) {
@@ -300,7 +402,6 @@ function syncAllDisplayOverlays() {
   const displays = screen.getAllDisplays();
   const activeIds = new Set(displays.map((d) => d.id));
 
-  // Remove overlays for disconnected monitors
   for (const [id, entry] of overlays.entries()) {
     if (!activeIds.has(id)) {
       if (entry.win && !entry.win.isDestroyed()) {
@@ -310,7 +411,6 @@ function syncAllDisplayOverlays() {
     }
   }
 
-  // Create or update overlays for every active monitor
   for (const d of displays) {
     const existing = overlays.get(d.id);
     if (!existing || !existing.win || existing.win.isDestroyed()) {
@@ -322,11 +422,14 @@ function syncAllDisplayOverlays() {
   }
 
   const workAreas = displays.map((d) => d.workArea);
-  if (!catEngine) {
-    catEngine = new CatCompanionEngine({
+  if (!catSwarm) {
+    catSwarm = new CatSwarmManager({
       bounds: screen.getPrimaryDisplay().workArea,
       displays: workAreas,
       breedId: config.breedId,
+      activeBreeds: config.activeBreeds,
+      formation: config.formation,
+      sizeVariation: config.sizeVariation,
       cursorStyleId: config.cursorStyleId,
       scale: config.scale,
       speedSetting: config.speedSetting,
@@ -334,48 +437,50 @@ function syncAllDisplayOverlays() {
       edgeSitEnabled: config.edgeSitEnabled
     });
   } else {
-    catEngine.setDisplays(workAreas);
+    catSwarm.setDisplays(workAreas);
   }
 }
 
 function startMultiMonitorLoop() {
   lastTickMs = Date.now();
   animTimer = setInterval(() => {
-    if (!catEngine || !config.petEnabled) return;
+    if (!catSwarm || !config.petEnabled) return;
 
     const now = Date.now();
     const dt = Math.min(0.1, Math.max(0.001, (now - lastTickMs) / 1000));
     lastTickMs = now;
 
     const pt = screen.getCursorScreenPoint();
-    catEngine.setTarget(pt.x, pt.y);
-    catEngine.update(dt);
+    catSwarm.setTarget(pt.x, pt.y);
+    catSwarm.update(dt);
 
-    const frame = catEngine.getRenderState();
-    const margin = 24 * frame.scale + 48;
+    const allFrames = catSwarm.getRenderFrames();
 
     for (const entry of overlays.values()) {
       if (!entry.win || entry.win.isDestroyed() || entry.win.webContents.isLoading()) continue;
       const a = entry.area;
 
-      const catInArea =
-        frame.x >= a.x - margin &&
-        frame.x <= a.x + a.width + margin &&
-        frame.y >= a.y - margin &&
-        frame.y <= a.y + a.height + margin;
+      const visibleFrames = allFrames.filter((frame) => {
+        const margin = 24 * frame.scale + 48;
+        const catInArea =
+          frame.x >= a.x - margin &&
+          frame.x <= a.x + a.width + margin &&
+          frame.y >= a.y - margin &&
+          frame.y <= a.y + a.height + margin;
+        if (catInArea) return true;
+        return frame.particles.some(
+          (p) => p.x >= a.x - 40 && p.x <= a.x + a.width + 40 && p.y >= a.y - 40 && p.y <= a.y + a.height + 40
+        );
+      });
 
-      const anyParticleInArea = frame.particles.some(
-        (p) => p.x >= a.x - 40 && p.x <= a.x + a.width + 40 && p.y >= a.y - 40 && p.y <= a.y + a.height + 40
-      );
-
-      if (catInArea || anyParticleInArea) {
+      if (visibleFrames.length > 0) {
         entry.hadContent = true;
         entry.win.webContents.send('neko:frame', {
           visible: true,
           originX: a.x,
           originY: a.y,
           renderStyle: config.renderStyle,
-          frame
+          frames: visibleFrames
         });
       } else if (entry.hadContent) {
         entry.hadContent = false;
@@ -393,10 +498,10 @@ function openSettingsWindow() {
   }
 
   settingsWin = new BrowserWindow({
-    width: 960,
-    height: 760,
+    width: 980,
+    height: 780,
     minWidth: 760,
-    minHeight: 600,
+    minHeight: 620,
     title: 'NekoCursor — 可愛貓咪 Windows 游標夥伴',
     icon: buildBreedTrayIcon(config.breedId),
     autoHideMenuBar: true,
@@ -484,8 +589,8 @@ if (!gotSingleInstanceLock) {
 
     mouseHook = new WindowsMouseHook();
     mouseHook.on('click', (btn) => {
-      if (catEngine && config.petEnabled) {
-        catEngine.onMouseClick(btn);
+      if (catSwarm && config.petEnabled) {
+        catSwarm.onMouseClick(btn);
       }
     });
     mouseHook.start();

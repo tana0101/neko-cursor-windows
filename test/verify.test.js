@@ -9,7 +9,7 @@ const NekoBreeds = require('../src/shared/breeds');
 const NekoSprites = require('../src/shared/pixel-sprites');
 const NekoAnime = require('../src/shared/anime-renderer');
 const NekoCursors = require('../src/shared/cursor-sprites');
-const { CatCompanionEngine } = require('../src/shared/cat-engine');
+const { CatCompanionEngine, CatSwarmManager } = require('../src/shared/cat-engine');
 const { encodeCUR, encodeANI, encodePNG } = require('../src/main/cursor-binary');
 const { WindowsCursorManager, REGISTRY_ROLES } = require('../src/main/windows-cursor');
 
@@ -285,6 +285,53 @@ test('9. Multi-monitor CatCompanionEngine crosses seamlessly into secondary moni
   engine.cursorIdleSeconds = 3.0;
   engine.update(0.05);
   assert.strictEqual(engine.state, 'peek', 'Cat should peek on secondary monitor taskbar');
+});
+
+test('10. CatSwarmManager supports 10-cat party with Surround & Train formations, separation avoidance, size variation, and Y-sorting', () => {
+  const allIds = NekoBreeds.BREEDS.map((b) => b.id);
+  const swarm = new CatSwarmManager({
+    bounds: { x: 0, y: 0, width: 1280, height: 720 },
+    activeBreeds: allIds,
+    formation: 'surround',
+    sizeVariation: true,
+    scale: 3
+  });
+
+  assert.strictEqual(swarm.cats.length, 10);
+
+  // Natural size variation produces distinct scales across breeds
+  const uniqueScales = new Set(swarm.cats.map((c) => c.engine.scale));
+  assert.ok(uniqueScales.size >= 5, `Expected natural size variation across breeds, got ${uniqueScales.size} scales`);
+
+  // Run Surround formation -> cats settle around cursor without stacking on exact same point
+  swarm.setTarget(640, 360);
+  for (let i = 0; i < 120; i++) swarm.update(0.05);
+
+  const frames = swarm.getRenderFrames();
+  assert.strictEqual(frames.length, 10);
+
+  // Verify Y-sorting (back-to-front)
+  for (let i = 1; i < frames.length; i++) {
+    assert.ok(frames[i].rawY >= frames[i - 1].rawY, 'Frames must be Y-sorted ascending');
+  }
+
+  // Verify pairwise separation keeps cats clearly spread out (no exact stacking)
+  let minPairDist = Infinity;
+  for (let i = 0; i < frames.length; i++) {
+    for (let j = i + 1; j < frames.length; j++) {
+      const d = Math.hypot(frames[i].x - frames[j].x, frames[i].y - frames[j].y);
+      if (d < minPairDist) minPairDist = d;
+    }
+  }
+  assert.ok(minPairDist > 30, `Cats should stay separated, min pair dist was ${minPairDist.toFixed(1)}`);
+
+  // Switch to Train formation & move cursor right -> cats line up trailing leader!
+  swarm.setConfig({ formation: 'train', sizeVariation: false });
+  assert.ok(swarm.cats.every((c) => c.engine.scale === 3), 'Disabling sizeVariation resets all scales to baseScale');
+  swarm.setTarget(1100, 360);
+  for (let i = 0; i < 80; i++) swarm.update(0.05);
+  assert.ok(swarm.cats[0].engine.x > 900, 'Train leader should reach near cursor');
+  assert.ok(swarm.cats[1].engine.x > 640, 'Second cat in train should follow leader');
 });
 
 if (!process.exitCode) {

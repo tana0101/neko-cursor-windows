@@ -246,8 +246,9 @@
       const pers = breed.personality;
       const toy = this.getCursorStyle();
       const spriteSize = this.getSpritePixelSize();
-      const stopDist = Math.max(42, spriteSize * 0.68);
-      const sprintDist = Math.max(170, spriteSize * 2.5);
+      const stopScale = typeof this.stopDistScale === 'number' ? this.stopDistScale : 1.0;
+      const stopDist = Math.max(18, Math.max(42, spriteSize * 0.68) * stopScale);
+      const sprintDist = Math.max(165, spriteSize * 2.4);
 
       const dx = this.targetX - this.x;
       const dy = this.targetY - this.y;
@@ -580,7 +581,343 @@
     }
   }
 
+  // Subtle natural size personality per breed (when sizeVariation is enabled)
+  const BREED_SIZE_FACTORS = {
+    orange: 1.08,
+    white_orange: 0.96,
+    black: 0.92,
+    tabby: 1.03,
+    tuxedo_classic: 0.98,
+    tuxedo_white: 1.04,
+    tortie: 0.90,
+    siamese: 0.95,
+    silver_shaded: 1.06,
+    black_persian: 1.11
+  };
+
+  /**
+   * Multi-Cat Swarm Manager (1 to 10 cats simultaneously!).
+   * Supports two playful formations:
+   *   - 'surround': Cats fan out into a cozy non-overlapping ring (or double-ring for 7-10 cats) around the cursor.
+   *   - 'train': Leader chases the cursor; each following cat chases the tail of the cat ahead like a cat train!
+   * Includes soft pairwise separation (prevents overlap), staggered reaction delays,
+   * natural size variation, and Y-depth sorting so foreground cats cleanly overlap background cats.
+   */
+  class CatSwarmManager {
+    constructor(options) {
+      const opts = options || {};
+      this.bounds = opts.bounds || { x: 0, y: 0, width: 1280, height: 720 };
+      this.displays = Array.isArray(opts.displays) && opts.displays.length
+        ? opts.displays.map((d) => ({ x: d.x, y: d.y, width: d.width, height: d.height }))
+        : [{ ...this.bounds }];
+      this.cursorStyleId = opts.cursorStyleId || 'teaser';
+      this.baseScale = opts.scale || 3;
+      this.speedSetting = opts.speedSetting || 1.0;
+      this.collar = Boolean(opts.collar);
+      this.edgeSitEnabled = opts.edgeSitEnabled !== false;
+      this.formation = opts.formation === 'train' ? 'train' : 'surround';
+      this.sizeVariation = opts.sizeVariation !== false;
+
+      this.cursorX = this.bounds.x + this.bounds.width * 0.5 + 80;
+      this.cursorY = this.bounds.y + this.bounds.height * 0.5;
+      this.prevCursorX = this.cursorX;
+      this.prevCursorY = this.cursorY;
+      this.cursorSpeed = 0;
+      this.swarmTime = 0;
+
+      // Array<{ breedId, engine, reactionDelay, reactionAccum, pendingX, pendingY, baseAngle }>
+      this.cats = [];
+
+      const initialBreeds = Array.isArray(opts.activeBreeds) && opts.activeBreeds.length
+        ? opts.activeBreeds
+        : [opts.breedId || 'white_orange'];
+      this.setActiveBreeds(initialBreeds, true);
+    }
+
+    getEffectiveScale(breedId) {
+      if (!this.sizeVariation || this.cats.length <= 1) return this.baseScale;
+      const factor = BREED_SIZE_FACTORS[breedId] || 1.0;
+      return Number((this.baseScale * factor).toFixed(2));
+    }
+
+    syncAllScales() {
+      for (const entry of this.cats) {
+        entry.engine.scale = this.getEffectiveScale(entry.breedId);
+      }
+    }
+
+    setActiveBreeds(breedIds, silent) {
+      const unique = [];
+      const seen = new Set();
+      for (const id of (breedIds || [])) {
+        const valid = NekoBreeds.getBreed(id).id;
+        if (!seen.has(valid)) {
+          seen.add(valid);
+          unique.push(valid);
+        }
+      }
+      if (!unique.length) unique.push('white_orange');
+
+      const existingMap = new Map();
+      for (const entry of this.cats) {
+        existingMap.set(entry.breedId, entry);
+      }
+
+      const leader = this.cats[0] ? this.cats[0].engine : null;
+      const anchorX = leader ? leader.x : this.bounds.x + this.bounds.width * 0.5;
+      const anchorY = leader ? leader.y : this.bounds.y + this.bounds.height * 0.5;
+
+      const nextCats = unique.map((breedId, idx) => {
+        if (existingMap.has(breedId)) {
+          const existing = existingMap.get(breedId);
+          existing.reactionDelay = idx === 0 ? 0 : Math.min(0.26, 0.045 * idx);
+          return existing;
+        }
+
+        const eng = new CatCompanionEngine({
+          bounds: this.bounds,
+          displays: this.displays,
+          breedId,
+          cursorStyleId: this.cursorStyleId,
+          scale: this.baseScale,
+          speedSetting: this.speedSetting,
+          collar: this.collar,
+          edgeSitEnabled: this.edgeSitEnabled
+        });
+
+        // Spread newly spawned cats nicely around anchor so they never pop on top of each other
+        const spawnAngle = (idx * 2.39996) % (Math.PI * 2); // golden angle!
+        const spawnRad = idx === 0 ? 0 : 48 + Math.min(90, idx * 14);
+        eng.x = anchorX + Math.cos(spawnAngle) * spawnRad;
+        eng.y = anchorY + Math.sin(spawnAngle) * spawnRad;
+        eng.blinkTimer = 1.2 + ((idx * 0.73) % 3.0);
+        eng.totalTime = idx * 0.65;
+        eng.clampPosition();
+
+        if (!silent) {
+          eng.spawnParticle('heart', eng.x, eng.y - eng.getSpritePixelSize() * 0.45);
+          eng.spawnParticle('sparkle', eng.x + 12, eng.y - eng.getSpritePixelSize() * 0.3);
+        }
+
+        return {
+          breedId,
+          engine: eng,
+          reactionDelay: idx === 0 ? 0 : Math.min(0.26, 0.045 * idx),
+          reactionAccum: 0,
+          pendingX: this.cursorX,
+          pendingY: this.cursorY
+        };
+      });
+
+      this.cats = nextCats;
+      this.syncAllScales();
+    }
+
+    setBounds(bounds) {
+      this.bounds = bounds;
+      this.displays = [{ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }];
+      for (const entry of this.cats) {
+        entry.engine.setBounds(bounds);
+      }
+    }
+
+    setDisplays(displays) {
+      if (!Array.isArray(displays) || !displays.length) return;
+      this.displays = displays.map((d) => ({ x: d.x, y: d.y, width: d.width, height: d.height }));
+      this.bounds = this.displays[0];
+      for (const entry of this.cats) {
+        entry.engine.setDisplays(this.displays);
+      }
+    }
+
+    setConfig(cfg) {
+      if (!cfg) return;
+      if (cfg.cursorStyleId) this.cursorStyleId = cfg.cursorStyleId;
+      if (typeof cfg.scale === 'number') this.baseScale = cfg.scale;
+      if (typeof cfg.speedSetting === 'number') this.speedSetting = cfg.speedSetting;
+      if (typeof cfg.collar === 'boolean') this.collar = cfg.collar;
+      if (typeof cfg.edgeSitEnabled === 'boolean') this.edgeSitEnabled = cfg.edgeSitEnabled;
+      if (cfg.formation === 'surround' || cfg.formation === 'train') this.formation = cfg.formation;
+      if (typeof cfg.sizeVariation === 'boolean') this.sizeVariation = cfg.sizeVariation;
+
+      if (Array.isArray(cfg.activeBreeds) && cfg.activeBreeds.length) {
+        this.setActiveBreeds(cfg.activeBreeds, false);
+      } else if (cfg.breedId && !cfg.multiCatMode && this.cats.length === 1 && this.cats[0].breedId !== cfg.breedId) {
+        // Single-cat mode instant swap in place (keeps exact position!)
+        this.cats[0].breedId = NekoBreeds.getBreed(cfg.breedId).id;
+        this.cats[0].engine.setConfig({ breedId: this.cats[0].breedId });
+      }
+
+      for (const entry of this.cats) {
+        entry.engine.setConfig({
+          cursorStyleId: this.cursorStyleId,
+          scale: this.getEffectiveScale(entry.breedId),
+          speedSetting: this.speedSetting,
+          collar: this.collar,
+          edgeSitEnabled: this.edgeSitEnabled
+        });
+      }
+    }
+
+    setTarget(x, y) {
+      this.cursorX = x;
+      this.cursorY = y;
+    }
+
+    onMouseClick(button) {
+      if (!this.cats.length) return;
+      if (this.cats.length === 1) {
+        this.cats[0].engine.onMouseClick(button);
+        return;
+      }
+      // React with up to 3 nearest cats so clicks feel lively without particle overload!
+      const sorted = this.cats
+        .slice()
+        .sort((a, b) =>
+          Math.hypot(a.engine.x - this.cursorX, a.engine.y - this.cursorY) -
+          Math.hypot(b.engine.x - this.cursorX, b.engine.y - this.cursorY)
+        );
+      const count = Math.min(3, sorted.length);
+      for (let i = 0; i < count; i++) {
+        sorted[i].engine.onMouseClick(button);
+      }
+    }
+
+    triggerPlayfulAction(action) {
+      for (let i = 0; i < this.cats.length; i++) {
+        const eng = this.cats[i].engine;
+        eng.triggerPlayfulAction(action);
+        // Slightly stagger stateTime so they don't move like synchronized robots!
+        eng.stateTime = Math.min(0.22, i * 0.035);
+      }
+    }
+
+    update(dt) {
+      const clampedDt = Math.min(Math.max(dt, 0.001), 0.1);
+      this.swarmTime += clampedDt;
+
+      const moved = Math.hypot(this.cursorX - this.prevCursorX, this.cursorY - this.prevCursorY);
+      this.cursorSpeed = this.cursorSpeed * 0.8 + (moved / clampedDt) * 0.2;
+      this.prevCursorX = this.cursorX;
+      this.prevCursorY = this.cursorY;
+
+      const n = this.cats.length;
+
+      for (let i = 0; i < n; i++) {
+        const entry = this.cats[i];
+        const eng = entry.engine;
+        let goalX = this.cursorX;
+        let goalY = this.cursorY;
+
+        if (n === 1) {
+          eng.stopDistScale = 1.0;
+        } else if (this.formation === 'train') {
+          if (i === 0) {
+            eng.stopDistScale = 1.0;
+            goalX = this.cursorX;
+            goalY = this.cursorY;
+          } else {
+            const prev = this.cats[i - 1].engine;
+            const followGap = Math.max(46, ((eng.getSpritePixelSize() + prev.getSpritePixelSize()) * 0.5) * 0.92);
+            // Aim just behind the previous cat's tail along its travel/facing axis
+            const prevSpeed = Math.hypot(prev.vx, prev.vy);
+            let dirX = prev.facing;
+            let dirY = 0;
+            if (prevSpeed > 30) {
+              dirX = prev.vx / prevSpeed;
+              dirY = prev.vy / prevSpeed;
+            }
+            goalX = prev.x - dirX * followGap;
+            goalY = prev.y - dirY * followGap;
+            eng.stopDistScale = 0.42;
+          }
+        } else {
+          // 'surround' formation: fan out into a cozy non-overlapping ring (double-ring for 7-10 cats)
+          const avgSize = eng.getSpritePixelSize();
+          const innerCount = Math.min(n, 6);
+          const isOuter = i >= 6;
+          const ringIdx = isOuter ? i - 6 : i;
+          const ringTotal = isOuter ? n - 6 : innerCount;
+          const baseRadius = isOuter
+            ? Math.max(125, avgSize * 2.05)
+            : Math.max(66, avgSize * (innerCount <= 3 ? 1.0 : 1.24));
+          // Slightly tighten pack while chasing a fast cursor, then fan out gracefully when slowing down
+          const chaseTighten = this.cursorSpeed > 220 ? 0.82 : 1.0;
+          const angle = (ringIdx / ringTotal) * Math.PI * 2 + (isOuter ? Math.PI / ringTotal : -Math.PI * 0.5);
+          goalX = this.cursorX + Math.cos(angle) * baseRadius * chaseTighten;
+          goalY = this.cursorY + Math.sin(angle) * baseRadius * chaseTighten;
+          eng.stopDistScale = 0.38;
+        }
+
+        // Slight natural reaction lag for followers so the swarm looks organic!
+        entry.reactionAccum += clampedDt;
+        if (entry.reactionDelay <= 0 || entry.reactionAccum >= entry.reactionDelay) {
+          entry.reactionAccum = 0;
+          entry.pendingX = goalX;
+          entry.pendingY = goalY;
+        }
+
+        eng.setTarget(entry.pendingX, entry.pendingY);
+        eng.update(clampedDt);
+      }
+
+      // Soft pairwise separation pass so cats NEVER stack on top of each other!
+      if (n > 1) {
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) {
+            const a = this.cats[i].engine;
+            const b = this.cats[j].engine;
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let dist = Math.hypot(dx, dy);
+            const minDist = ((a.getSpritePixelSize() + b.getSpritePixelSize()) * 0.5) * 0.78;
+            if (dist < minDist) {
+              if (dist < 0.01) {
+                dx = (i % 2 === 0 ? 1 : -1);
+                dy = 0.2;
+                dist = Math.hypot(dx, dy);
+              }
+              const push = (minDist - dist) * Math.min(1, clampedDt * 8.5) * 0.55;
+              const nx = dx / dist;
+              const ny = dy / dist;
+              // If sitting on the taskbar bottom edge, slide gently sideways shoulder-to-shoulder!
+              const aPeek = a.state === 'peek';
+              const bPeek = b.state === 'peek';
+              a.x -= nx * push;
+              b.x += nx * push;
+              if (!aPeek) a.y -= ny * push;
+              if (!bPeek) b.y += ny * push;
+            }
+          }
+        }
+        for (const entry of this.cats) {
+          entry.engine.clampPosition();
+        }
+      }
+    }
+
+    /**
+     * Returns Y-sorted render frames (back-to-front) for all active cats.
+     */
+    getRenderFrames() {
+      return this.cats
+        .map((entry) => entry.engine.getRenderState())
+        .sort((a, b) => (a.rawY !== undefined ? a.rawY : a.y) - (b.rawY !== undefined ? b.rawY : b.y));
+    }
+
+    getSummaryLabelZh() {
+      if (!this.cats.length) return '陪伴中';
+      if (this.cats.length === 1) {
+        const eng = this.cats[0].engine;
+        return `${eng.getBreed().name}・${eng.getStateLabelZh()}`;
+      }
+      const formLabel = this.formation === 'train' ? '小火車隊形' : '圍觀隊形';
+      return `${this.cats.length} 隻主子同屏・${formLabel}`;
+    }
+  }
+
   return {
-    CatCompanionEngine
+    CatCompanionEngine,
+    CatSwarmManager
   };
 });

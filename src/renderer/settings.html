@@ -51,15 +51,40 @@
         </div>
       </section>
 
-      <!-- 10 Cat Breeds -->
+      <!-- 10 Cat Breeds (Single / Multi-Cat Party Mode) -->
       <section class="card">
         <div class="section-head">
-          <h2>選擇你的貓咪（10 隻專屬花色）</h2>
+          <div class="section-title-group">
+            <h2>選擇你的貓咪（10 隻專屬花色）</h2>
+            <div class="mini-segmented" role="group" aria-label="單貓或多貓模式">
+              <button type="button" class="mini-seg-btn active" data-cat-mode="single">🐱 單貓模式</button>
+              <button type="button" class="mini-seg-btn" data-cat-mode="multi">🎉 多貓同屏 <span id="multiCountBadge"></span></button>
+            </div>
+          </div>
           <label class="toggle-inline">
             <input type="checkbox" id="collarToggle" checked />
             <span>戴上紅項圈與金鈴鐺</span>
           </label>
         </div>
+
+        <div id="multiCatBar" class="multi-cat-bar hidden">
+          <div class="multi-bar-group">
+            <span class="multi-bar-label">跟隨隊形：</span>
+            <div class="mini-segmented" role="group" aria-label="多貓跟隨隊形">
+              <button type="button" class="mini-seg-btn active" data-formation="surround">⭕ 圍觀游標</button>
+              <button type="button" class="mini-seg-btn" data-formation="train">🚂 跟屁蟲小火車</button>
+            </div>
+          </div>
+          <div class="multi-bar-group">
+            <label class="toggle-inline">
+              <input type="checkbox" id="sizeVariationToggle" checked />
+              <span>自然體型差</span>
+            </label>
+            <button type="button" id="selectAllCatsBtn" class="btn-chip">🎉 10 隻全開派對</button>
+            <button type="button" id="keepOneCatBtn" class="btn-chip">🐱 只留 1 隻</button>
+          </div>
+        </div>
+
         <div id="breedGrid" class="breed-grid"></div>
       </section>
 

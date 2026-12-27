@@ -1,7 +1,6 @@
 /**
- * Transparent Desktop Pet Overlay Renderer (Multi-Monitor Synchronized).
- * In Electron, receives 60fps synced virtual-desktop frames from main.js so the cat
- * crosses seamlessly across multiple monitors with native per-monitor DPI!
+ * Transparent Desktop Pet Overlay Renderer (Multi-Monitor + Multi-Cat Y-Sorted).
+ * Renders 1 to 10 cats cleanly in back-to-front depth order with crisp shadows & particles!
  */
 (function () {
   'use strict';
@@ -20,56 +19,74 @@
   window.addEventListener('resize', resize);
   resize();
 
-  function drawFrame(r, style, originX, originY) {
+  function drawFrames(frames, style, originX, originY) {
     const ox = originX || 0;
     const oy = originY || 0;
-    const localX = r.x - ox;
-    const localY = r.y - oy;
-    const localRawY = (r.rawY !== undefined ? r.rawY : r.y) - oy;
-    const spritePx = window.NekoSprites.SIZE * r.scale;
-    const drawX = Math.round(localX - spritePx / 2);
-    const drawY = Math.round(localY - spritePx / 2);
 
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    if (!frames || !frames.length) return;
 
-    // Subtle soft ground shadow under the cat
+    // Pass 1: Draw all soft ground shadows underneath all cats
     ctx.save();
     ctx.fillStyle = 'rgba(18, 16, 28, 0.22)';
-    ctx.beginPath();
-    ctx.ellipse(
-      Math.round(localX),
-      Math.round(localRawY + spritePx * 0.37),
-      Math.round(spritePx * 0.34),
-      Math.round(spritePx * 0.09),
-      0,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
+    for (const r of frames) {
+      const localX = r.x - ox;
+      const localRawY = (r.rawY !== undefined ? r.rawY : r.y) - oy;
+      const spritePx = window.NekoSprites.SIZE * r.scale;
+      ctx.beginPath();
+      ctx.ellipse(
+        Math.round(localX),
+        Math.round(localRawY + spritePx * 0.37),
+        Math.round(spritePx * 0.34),
+        Math.round(spritePx * 0.09),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
     ctx.restore();
 
-    if (style === 'anime' && window.NekoAnime) {
-      ctx.imageSmoothingEnabled = true;
-      window.NekoAnime.drawAnimeCat(ctx, {
-        ...r,
-        x: localX,
-        y: localY,
-        rawY: localRawY,
-        targetX: (r.targetX !== undefined ? r.targetX : r.x) - ox,
-        targetY: (r.targetY !== undefined ? r.targetY : r.y) - oy
-      });
-      for (const p of r.particles) {
-        window.NekoAnime.drawAnimeParticle(ctx, { ...p, x: p.x - ox, y: p.y - oy }, r.scale);
+    // Pass 2: Draw all cats in back-to-front Y-depth order
+    for (const r of frames) {
+      const localX = r.x - ox;
+      const localY = r.y - oy;
+      const localRawY = (r.rawY !== undefined ? r.rawY : r.y) - oy;
+      const spritePx = window.NekoSprites.SIZE * r.scale;
+
+      if (style === 'anime' && window.NekoAnime) {
+        ctx.imageSmoothingEnabled = true;
+        window.NekoAnime.drawAnimeCat(ctx, {
+          ...r,
+          x: localX,
+          y: localY,
+          rawY: localRawY,
+          targetX: (r.targetX !== undefined ? r.targetX : r.x) - ox,
+          targetY: (r.targetY !== undefined ? r.targetY : r.y) - oy
+        });
+      } else {
+        ctx.imageSmoothingEnabled = false;
+        const intScale = Math.max(1, Math.round(r.scale));
+        const intPx = window.NekoSprites.SIZE * intScale;
+        const drawX = Math.round(localX - intPx / 2);
+        const drawY = Math.round(localY - intPx / 2);
+        const rgba = window.NekoSprites.renderPoseRGBA(r.breedId, r.pose, {
+          flipX: r.flipX,
+          collar: r.collar
+        });
+        window.NekoSprites.drawSpriteToCanvas(ctx, rgba, drawX, drawY, intScale);
       }
-    } else {
-      ctx.imageSmoothingEnabled = false;
-      const rgba = window.NekoSprites.renderPoseRGBA(r.breedId, r.pose, {
-        flipX: r.flipX,
-        collar: r.collar
-      });
-      window.NekoSprites.drawSpriteToCanvas(ctx, rgba, drawX, drawY, r.scale);
+    }
+
+    // Pass 3: Draw all particles on top so hearts/Zzz/sparkles are never hidden behind cats
+    for (const r of frames) {
       for (const p of r.particles) {
-        window.NekoParticles.drawParticle(ctx, { ...p, x: p.x - ox, y: p.y - oy }, r.scale);
+        const localPt = { ...p, x: p.x - ox, y: p.y - oy };
+        if (style === 'anime' && window.NekoAnime) {
+          window.NekoAnime.drawAnimeParticle(ctx, localPt, r.scale);
+        } else {
+          window.NekoParticles.drawParticle(ctx, localPt, Math.max(1, Math.round(r.scale)));
+        }
       }
     }
   }
@@ -89,25 +106,28 @@
       }
       const style = payload.renderStyle || renderStyle;
       canvas.classList.toggle('pixel-mode', style === 'pixel');
-      drawFrame(payload.frame, style, payload.originX, payload.originY);
+      const list = Array.isArray(payload.frames)
+        ? payload.frames
+        : (payload.frame ? [payload.frame] : []);
+      drawFrames(list, style, payload.originX, payload.originY);
     });
   } else {
     // Standalone browser fallback
-    const engine = new window.NekoEngine.CatCompanionEngine({
+    const swarm = new window.NekoEngine.CatSwarmManager({
       bounds: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
     });
     window.addEventListener('resize', () => {
-      engine.setBounds({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+      swarm.setBounds({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
     });
-    window.addEventListener('mousemove', (e) => engine.setTarget(e.clientX, e.clientY));
-    window.addEventListener('mousedown', (e) => engine.onMouseClick(e.button === 2 ? 'right' : 'left'));
+    window.addEventListener('mousemove', (e) => swarm.setTarget(e.clientX, e.clientY));
+    window.addEventListener('mousedown', (e) => swarm.onMouseClick(e.button === 2 ? 'right' : 'left'));
 
     let lastTs = performance.now();
     function tick(ts) {
       const dt = (ts - lastTs) / 1000;
       lastTs = ts;
-      engine.update(dt);
-      drawFrame(engine.getRenderState(), renderStyle, 0, 0);
+      swarm.update(dt);
+      drawFrames(swarm.getRenderFrames(), renderStyle, 0, 0);
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
