@@ -353,8 +353,11 @@
       }
     }
 
-    const modeTag = state.renderStyle === 'anime' ? '動畫版' : '像素版';
-    stateBadge.textContent = `${engine.getBreed().name}（${modeTag}）・${engine.getStateLabelZh()}`;
+    const statusText = `${engine.getBreed().name}・${engine.getStateLabelZh()}`;
+    if (stateBadge.textContent !== statusText) {
+      stateBadge.textContent = statusText;
+      stateBadge.title = statusText;
+    }
 
     heroBlinkTimer += dt;
     if (heroBlinkTimer > 2.6) {

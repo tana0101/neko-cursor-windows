@@ -40,7 +40,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   margin-bottom: 18px;
 }
 
@@ -48,6 +48,8 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .hero-cat {
@@ -56,6 +58,7 @@ body {
   border-radius: 16px;
   padding: 4px;
   box-shadow: var(--shadow);
+  flex-shrink: 0;
 }
 
 .hero h1 {
@@ -75,6 +78,7 @@ body {
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .style-segmented {
@@ -106,8 +110,10 @@ body {
 
 .hero-badges {
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .badge {
@@ -118,12 +124,30 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .badge-accent {
   background: #fff0e3;
   border-color: #f4b78a;
   color: #b84a27;
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 700px) {
+  .hero {
+    flex-wrap: wrap;
+  }
+  .hero-right {
+    align-items: flex-start;
+  }
+  .hero-badges {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
 }
 
 .layout {

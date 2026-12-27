@@ -572,7 +572,7 @@
         groom: '舔爪洗臉中',
         scratch: '後腳抓抓耳朵',
         yawn: '打一個大哈欠…',
-        sleep: '縮成貓咪麵包睡著了 Zzz',
+        sleep: '貓咪麵包睡覺 Zzz',
         wake: '嚇一跳驚醒！',
         stretch: '伸個大懶腰～'
       };
